@@ -9,6 +9,49 @@ class Rule:
 
         cls.custom_rules[rule_name] = callback
 
+class ValidationRule:
+    @classmethod
+    def get_all(cls):
+        return { sub.name: sub() for sub in cls.__subclasses__() }
+
+class StringRule(ValidationRule):
+    name = "string"
+
+    def passes(self, value, param):
+        if isinstance(value, str):
+            return True
+
+        return {}
+
+    def message():
+        return "The :field must be a string."
+
+class MaxRule(ValidationRule):
+    name = "max"
+
+    def passes(self, value, param):
+        if value is None: return True
+
+        if len(str(value)) <= int(param):
+            return True
+
+        return { "max": int(param) }
+
+    def message():
+        return "The :field must be less than :max characters long."
+
+class RequiredRule(ValidationRule):
+    name = "required"
+
+    def passes(self, value, param):
+        if value is not None and str(value).strip() != "":
+            return True
+
+        return {}
+
+    def message():
+        return "The :field field is required."
+
 class ValidationMessage:
     messages = {
         "string": "The :field must be a string.",
@@ -40,6 +83,7 @@ class Validator:
         self._data = data
         self._rules = rules
 
+        self._available_rules = ValidationRule.get_all()
         self._validate()
 
     def _validate(self):
@@ -54,36 +98,15 @@ class Validator:
 
                 method_name = f"_validate_{rule_name}"
 
-                if (hasattr(self, method_name)):
-                    method = getattr(self, method_name)
-                    result = method(value, rule_param)
+                result = None
 
+                if rule_name in self._available_rules:
+                    result = self._available_rules[rule_name].passes(value, rule_param)
                 elif rule_name in Rule.custom_rules:
-                    callback = Rule.custom_rules[rule_name]
-                    result = callback(value, rule_param)
+                    result = Rule.custom_rules[rule_name](value, rule_param)
 
                 if isinstance(result, dict):
                     self._errors[field] = ValidationMessage.make(rule_name, {"field": field} | result)
-
-    def _validate_required(self, value, param):
-        if value is not None and str(value).strip() != "":
-            return True
-
-        return {}
-
-    def _validate_string(self, value, param):
-        if isinstance(value, str):
-            return True
-
-        return {}
-
-    def _validate_max(self, value, param):
-        if value is None: return True
-
-        if len(str(value)) <= int(param):
-            return True
-
-        return { "max": int(param) }
 
     def passes(self):
         return len(self._errors) == 0
